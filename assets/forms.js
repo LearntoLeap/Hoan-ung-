@@ -456,12 +456,15 @@
       return '<div class="alert ' + (x.k === 'refunded' ? 'ok' : 'warn') + ' mt12">' + I('wallet') + '<div style="flex:1"><b>Tạm ứng ' + esc(d.tuSoPhieu || '') + ' thừa ' + money(diff) + ' — nộp lại tài khoản công ty</b><br><span style="font-size:13px">TK nhận: ' + esc(App.settings.bankLine || '') + '<br>Nội dung CK gợi ý: <span class="mono">' + esc((d.nguoiDeNghi || '') + ' nop lai tam ung ' + (d.tuSoPhieu || '')) + '</span></span>' +
         (x.k === 'refunded' ? '<div class="mt8"><span class="badge ok">' + I('check', 12) + 'Kế toán đã xác nhận nhận tiền ' + esc(U.fmtDate(x.refund.at)) + '</span></div>'
           : x.k === 'refund-wait' ? '<div class="mt8"><span class="badge accent">Đã báo nộp lại — chờ kế toán xác nhận</span></div>'
-            : ok ? '<div class="mt8"><button class="btn sm" data-act="huRefund">' + I('send') + 'Báo đã nộp lại</button></div>' : '<div class="mt8 muted" style="font-size:12.5px">Sau khi kế toán duyệt phiếu, chuyển khoản rồi bấm “Báo đã nộp lại”.</div>') + '</div></div>';
+            : ok ? '<div class="mt8"><button class="btn sm" data-act="huRefund">' + I('send') + 'Báo đã nộp lại + minh chứng chuyển tiền</button></div>' : '<div class="mt8 muted" style="font-size:12.5px">Sau khi kế toán duyệt phiếu, chuyển khoản rồi bấm “Báo đã nộp lại” và đính kèm bill chuyển tiền.</div>') + '</div></div>';
     }
-    const diff = st.total - st.adv, tt = x.tt;
-    return '<div class="alert ' + (tt ? 'info' : 'warn') + ' mt12">' + I('calc') + '<div style="flex:1"><b>Chi vượt tạm ứng ' + esc(d.tuSoPhieu || '') + ' ' + money(diff) + ' — lập Giấy đề nghị thanh toán (DNTT) bù</b><br><span style="font-size:13px">Kế toán theo dõi khoản bù qua phiếu DNTT gắn với phiếu hoàn ứng này.</span>' +
-      (tt ? '<div class="mt8">Đã lập: <a href="#/phieu/' + esc(tt.id) + '"><b>' + esc(tt.soPhieu) + '</b></a> ' + Fl.badge(tt, null, true) + '</div>'
-        : '<div class="mt8"><a class="btn sm" href="#/phieu/moi/TT?bu=' + esc(d.id) + '">' + I('plus') + 'Lập DNTT bù ' + money(diff) + '</a></div>') + '</div></div>';
+    const diff = st.total - st.adv, tt = x.tt, tp = x.topup;
+    if (tt && !(tp && tp.ok)) return '<div class="alert info mt12">' + I('calc') + '<div style="flex:1"><b>Chi vượt tạm ứng ' + esc(d.tuSoPhieu || '') + ' ' + money(diff) + '</b><br><span style="font-size:13px">Khoản bù được theo dõi qua DNTT <a href="#/phieu/' + esc(tt.id) + '"><b>' + esc(tt.soPhieu) + '</b></a> ' + Fl.badge(tt, null, true) + '</span></div></div>';
+    return '<div class="alert ' + (x.k === 'topup-done' ? 'ok' : ok ? 'warn' : 'info') + ' mt12">' + I('calc') + '<div style="flex:1"><b>Chi vượt tạm ứng ' + esc(d.tuSoPhieu || '') + ' ' + money(diff) + ' — công ty chuyển trả cho bạn</b><br>' +
+      '<span style="font-size:13px">Nhận tiền vào: ' + esc([d.tenTK, d.soTK, d.nganHang].filter(Boolean).join(' · ') || 'tài khoản trong hồ sơ cá nhân') + '</span>' +
+      (x.k === 'topup-done' && tp ? '<div class="mt8"><span class="badge ok">' + I('check', 12) + 'Kế toán đã chuyển trả ' + money(tp.amount) + ' ngày ' + esc(U.fmtDate(tp.at)) + (tp.ref ? ' · Mã GD ' + esc(tp.ref) : '') + ' — đã khớp, hoàn tất</span></div><div class="mt8 muted" style="font-size:12.5px">Xem bill chuyển khoản ở mục <b>Minh chứng chi tiền của kế toán</b> bên dưới.</div>'
+        : ok ? '<div class="mt8"><span class="badge primary">Đã duyệt — chờ kế toán chuyển khoản và gửi minh chứng</span></div>'
+          : '<div class="mt8 muted" style="font-size:12.5px">Sau khi kế toán duyệt quyết toán, kế toán sẽ chuyển trả phần chênh lệch và gửi minh chứng chuyển tiền cho bạn.</div>') + '</div></div>';
   }
 
   function renderEditor(root) {
@@ -484,7 +487,7 @@
         (st === 'cho-duyet' && !isNew ? '<button class="btn out" data-act="docWithdraw">' + I('restore') + 'Rút lại để sửa</button>' : '') +
         '<button class="btn out" data-act="docWord:_draft">' + I('word') + 'Word</button>' +
         '<button class="btn out" data-act="docExcel:_draft">' + I('excel') + 'Excel</button>' +
-        '<button class="btn out" data-act="docPdf:_draft">' + I('pdf') + 'PDF</button>' +
+        '<button class="btn out" data-act="docPdf:_draft" title="Tờ phiếu + chứng từ đi kèm trong 1 file">' + I('pdf') + (d.type === 'TU' ? 'PDF' : 'PDF + chứng từ') + '</button>' +
         '<button class="btn out" data-act="docShare:_draft" title="Gửi qua Zalo / ứng dụng khác">' + I('share') + 'Gửi Zalo</button>' +
         (isNew ? '' : '<button class="btn ghost icon" data-act="docMore" title="Thao tác khác" aria-label="Thao tác khác">' + I('more') + '</button>')) +
       statusBanner(d) +
@@ -850,22 +853,27 @@
     huRefund() {
       const d = App.data.docs.find((x) => x.id === draft.id); if (!d) return;
       const st = Docs.settle(d), diff = st.adv - st.total;
-      let img = null;
+      let files = [];
       const ov = App.openSheet(App.sheetHead('Báo đã nộp lại tiền tạm ứng thừa', 'Tạm ứng ' + (d.tuSoPhieu || '?') + ' · quyết toán ' + d.soPhieu + ' · ' + money(diff)) +
         '<div class="alert info">' + I('building') + '<div>Chuyển khoản về: <b>' + esc(App.settings.bankLine || '') + '</b></div></div>' +
         '<div class="fgrid c2 mt12">' + ui.money('rf-amt', 'Số tiền đã nộp', diff) + ui.date('rf-date', 'Ngày chuyển', U.todayISO()) +
         '<div class="sall">' + ui.text('rf-ref', 'Mã giao dịch (trên sao kê / biên lai)', '', { ph: 'VD: FT26306430305389' }) + '</div>' +
         '<div class="sall">' + ui.text('rf-note', 'Ghi chú', '', { ph: 'Không bắt buộc' }) + '</div></div>' +
-        '<div class="row mt8"><button class="btn out sm" id="rf-pic">' + I('camera') + 'Ảnh biên lai chuyển khoản</button><span id="rf-pv"></span></div>' +
+        '<div class="row mt8" style="gap:8px;flex-wrap:wrap"><b style="font-size:13px;width:100%">Minh chứng chuyển tiền (bill / biên lai / sao kê)</b><button class="btn out sm" id="rf-cam">' + I('camera') + 'Chụp bill</button><button class="btn out sm" id="rf-pic">' + I('image') + 'Chọn ảnh / PDF</button><span id="rf-pv" class="muted" style="font-size:12.5px"></span></div>' +
         '<div class="sheet-f"><button class="btn out" data-act="closeTop">Huỷ</button><button class="btn" id="rf-ok">' + I('send') + 'Gửi kế toán xác nhận</button></div>', { center: true });
-      ov.querySelector('#rf-pic').onclick = async () => {
-        const fs = await App.pickFiles('image/*', false); if (!fs.length) return;
-        img = await F().smallDataURL(fs[0]); ov.querySelector('#rf-pv').innerHTML = '<img src="' + esc(img) + '" alt="" style="height:44px;border-radius:6px">';
-      };
+      const pv = () => { ov.querySelector('#rf-pv').textContent = files.length ? files.length + ' tệp: ' + files.map((f) => f.name || 'ảnh').join(', ') : 'Chưa có minh chứng'; };
+      pv();
+      ov.querySelector('#rf-cam').onclick = () => App.openCamera((b) => { files = files.concat(b.map((x, i) => (x.name ? x : new File([x], 'bill-nop-lai-' + (files.length + i + 1) + '.jpg', { type: 'image/jpeg' })))); pv(); });
+      ov.querySelector('#rf-pic').onclick = async () => { const fs = await App.pickFiles('image/*,application/pdf', true); files = files.concat(fs); pv(); };
       ov.querySelector('#rf-ok').onclick = async () => {
         const amount = App.valMoney('rf-amt'); if (!amount) { App.toast('Nhập số tiền đã nộp', 'err'); return; }
-        await F().reportRefund(d, { amount, date: App.val('rf-date'), ref: App.val('rf-ref'), note: App.val('rf-note'), img });
-        App.closeSheet(ov); App.render();
+        if (!files.length) { App.toast('Đính kèm minh chứng chuyển tiền (bill / biên lai)', 'err'); return; }
+        const btn = ov.querySelector('#rf-ok'); btn.disabled = true;
+        try {
+          await F().reportRefund(d, { amount, date: App.val('rf-date'), ref: App.val('rf-ref'), note: App.val('rf-note') });
+          await F().addProof(F().myId(), d, files, 'Nộp lại ' + money(amount) + (App.val('rf-ref') ? ' · Mã GD ' + App.val('rf-ref') : ''), 'rproof');
+          App.closeSheet(ov); App.render();
+        } catch (e) { btn.disabled = false; App.toast(e.message || String(e), 'err'); }
       };
     },
     edView(v, btn) {
@@ -934,14 +942,14 @@
     },
     async docPdf(id) {
       const d = await docForExport(id); if (!d) return;
-      App.toast('Đang tạo PDF…');
-      const blob = await App.PDF.doc(d);
+      App.toast('Đang tạo PDF phiếu kèm chứng từ…');
+      const blob = await App.PDF.doc(d, { bundle: true });
       if (blob) U.saveBlob(blob, Docs.fileName(d, 'pdf'));
     },
     async docShare(id) {
       const d = await docForExport(id); if (!d) return;
       App.PDF.shareSheet(d.soPhieu, [
-        { label: 'PDF tờ phiếu', ic: 'pdf', make: async () => ({ blob: await App.PDF.doc(d), name: Docs.fileName(d, 'pdf') }) },
+        { label: 'PDF phiếu + chứng từ đi kèm', ic: 'pdf', make: async () => ({ blob: await App.PDF.doc(d, { bundle: true }), name: Docs.fileName(d, 'pdf') }) },
         { label: 'Word tờ phiếu', ic: 'word', make: async () => ({ blob: await App.Export.word(d, { blobOnly: true }), name: Docs.fileName(d, 'docx') }) },
       ], 'Phiếu ' + d.soPhieu + ' – ' + (d.nguoiDeNghi || '') + ' – ' + money(Docs.total(d)));
     },

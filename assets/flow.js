@@ -303,6 +303,11 @@
     await Flow.log(owner, doc, DECIDE_T[status] || status, lines);
     const msg = { 'da-duyet': 'đã DUYỆT', 'da-chi': 'đã DUYỆT CHI', 'can-bo-sung': 'yêu cầu XEM XÉT LẠI / BỔ SUNG', 'tu-choi': 'đã TỪ CHỐI', 'mo-lai': 'đã MỞ LẠI để bạn sửa' }[status];
     await Flow.notify(owner, { title: (ROLES[Flow.role()] || {}).t + ' ' + msg + ' ' + Flow.docLabel(doc), body: o.note || ((doc.noiDung || '') + ' · ' + money(App.Docs.total(doc))), link: docLink(owner, doc, false), owner, docId: doc.id, kind: 'decide' });
+    if (doc.type === 'HU' && LOCKED.includes(st) && !LOCKED.includes(prev.status)) {
+      const se = App.Docs.settle(doc), df = se.adv - se.total;
+      if (se.has && df > 0) await Flow.notify(owner, { title: 'Bạn cần nộp lại ' + money(df) + ' tạm ứng thừa (' + (doc.tuSoPhieu || doc.soPhieu) + ')', body: 'Chuyển khoản về TK công ty rồi mở phiếu ' + doc.soPhieu + ' → “Báo đã nộp lại” kèm minh chứng chuyển tiền', link: docLink(owner, doc, false), owner, docId: doc.id, kind: 'refund' });
+      if (se.has && df < 0) await Flow.notify(owner, { title: 'Chênh lệch ' + money(-df) + ': công ty sẽ chuyển trả bạn', body: 'Chi vượt tạm ứng ' + (doc.tuSoPhieu || '') + ' — kế toán sẽ chuyển khoản và gửi minh chứng chuyển tiền trong phiếu ' + doc.soPhieu, link: docLink(owner, doc, false), owner, docId: doc.id, kind: 'decide' });
+    }
     Flow.invalidate();
     return r;
   };
@@ -318,9 +323,10 @@
   Flow.confirmRefund = async function (owner, hu, o) {
     const r = Object.assign({}, Flow.reviewOf(hu, owner) || {});
     r.refund = { ok: true, at: o.date || U.todayISO(), ref: o.ref || '', amount: o.amount, by: Flow.myId(), byName: Flow.myName() };
+    if (!r.done) r.done = { at: U.nowISO(), by: Flow.myId(), byName: Flow.myName(), auto: 'refund' };
     await Flow.B().putReview(owner, hu.id, r);
     Flow.rev[Flow.key(owner, hu.id)] = r;
-    await Flow.log(owner, hu, 'Xác nhận đã nhận tiền nộp lại của tạm ứng ' + (hu.tuSoPhieu || ''), [money(o.amount) + ' · ngày ' + U.fmtDate(r.refund.at) + (o.ref ? ' · Mã GD ' + o.ref : '')]);
+    await Flow.log(owner, hu, 'Xác nhận đã nhận tiền nộp lại của tạm ứng ' + (hu.tuSoPhieu || ''), [money(o.amount) + ' · ngày ' + U.fmtDate(r.refund.at) + (o.ref ? ' · Mã GD ' + o.ref : ''), 'Khớp — hồ sơ hoàn tất']);
     await Flow.notify(owner, { title: 'Kế toán đã xác nhận nhận ' + money(o.amount) + ' nộp lại của tạm ứng ' + (hu.tuSoPhieu || ''), body: 'Tạm ứng ' + (hu.tuSoPhieu || '') + ' (' + Flow.docLabel(hu) + ') đã tất toán', link: docLink(owner, hu, false), owner, docId: hu.id });
     Flow.invalidate();
   };
@@ -333,16 +339,25 @@
     const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(f); });
     return { name: f.name || 'tep', type: t || 'application/octet-stream', data };
   }
-  Flow.addProof = async function (owner, doc, files, note) {
+  // chiều tiền của một phiếu: 'refund' = nhân sự phải hoàn tiền thừa về công ty; còn lại = công ty chi cho nhân sự
+  Flow.moneyDir = function (doc) {
+    if (!doc || doc.type !== 'HU') return 'pay';
+    const st = App.Docs.settle(doc);
+    return st.has && st.adv > st.total ? 'refund' : 'pay';
+  };
+  Flow.addProof = async function (owner, doc, files, note, kind) {
+    kind = kind || 'proof';
+    const rf = kind === 'rproof', lab = rf ? 'Minh chứng hoàn tiền: ' : 'Minh chứng chi: ';
     const out = [];
     for (const f of files || []) {
       const x = await fileToData(f);
-      out.push(await Flow.addMsg(owner, doc, { kind: 'proof', text: note || ('Minh chứng chi: ' + x.name), file: x.type.indexOf('image/') === 0 ? null : x, img: x.type.indexOf('image/') === 0 ? x.data : null, fname: x.name }));
+      out.push(await Flow.addMsg(owner, doc, { kind, text: note || (lab + x.name), file: x.type.indexOf('image/') === 0 ? null : x, img: x.type.indexOf('image/') === 0 ? x.data : null, fname: x.name }));
     }
-    if (!files || !files.length) { if (note) out.push(await Flow.addMsg(owner, doc, { kind: 'proof', text: note })); }
+    if (!files || !files.length) { if (note) out.push(await Flow.addMsg(owner, doc, { kind, text: note })); }
     if (out.length) {
-      await Flow.log(owner, doc, 'Kế toán đính kèm minh chứng chi', [out.length + ' mục' + (note ? ' · ' + note : '')]);
-      if (owner !== Flow.myId()) await Flow.notify(owner, { title: 'Kế toán đã đính kèm minh chứng chi tiền cho ' + Flow.docLabel(doc), body: note || 'Bill chuyển khoản / uỷ nhiệm chi', link: docLink(owner, doc, false), owner, docId: doc.id, kind: 'decide' });
+      await Flow.log(owner, doc, rf ? 'Nhân sự đính kèm minh chứng hoàn tiền về công ty' : 'Kế toán đính kèm minh chứng chi', [out.length + ' mục' + (note ? ' · ' + note : '')]);
+      if (rf) await Flow.notify('acc', { title: Flow.myName() + ' gửi minh chứng hoàn tiền cho ' + Flow.docLabel(doc), body: note || 'Bill chuyển khoản nộp lại tạm ứng thừa', link: docLink(owner, doc, true), owner, docId: doc.id, kind: 'refund' });
+      else if (owner !== Flow.myId()) await Flow.notify(owner, { title: 'Kế toán đã đính kèm minh chứng chuyển tiền cho ' + Flow.docLabel(doc), body: note || 'Bill chuyển khoản / uỷ nhiệm chi', link: docLink(owner, doc, false), owner, docId: doc.id, kind: 'decide' });
     }
     return out;
   };
@@ -360,10 +375,11 @@
   Flow.confirmTopup = async function (owner, hu, o) {
     const r = Object.assign({}, Flow.reviewOf(hu, owner) || {});
     r.topup = { ok: true, at: o.date || U.todayISO(), ref: o.ref || '', amount: o.amount, by: Flow.myId(), byName: Flow.myName() };
+    if (!r.done) r.done = { at: U.nowISO(), by: Flow.myId(), byName: Flow.myName(), auto: 'topup' };
     await Flow.B().putReview(owner, hu.id, r);
     Flow.rev[Flow.key(owner, hu.id)] = r;
-    await Flow.log(owner, hu, 'Xác nhận công ty đã chi bù cho tạm ứng ' + (hu.tuSoPhieu || ''), [money(o.amount) + ' · ngày ' + U.fmtDate(r.topup.at) + (o.ref ? ' · Mã GD ' + o.ref : '')]);
-    await Flow.notify(owner, { title: 'Công ty đã chuyển bù ' + money(o.amount) + ' cho bạn', body: Flow.docLabel(hu) + ' đã tất toán', link: docLink(owner, hu, false), owner, docId: hu.id, kind: 'decide' });
+    await Flow.log(owner, hu, 'Xác nhận đã chuyển trả chênh lệch cho nhân sự (tạm ứng ' + (hu.tuSoPhieu || '') + ')', [money(o.amount) + ' · ngày ' + U.fmtDate(r.topup.at) + (o.ref ? ' · Mã GD ' + o.ref : ''), 'Khớp — hồ sơ hoàn tất']);
+    await Flow.notify(owner, { title: 'Kế toán đã chuyển trả bạn ' + money(o.amount) + ' (chênh lệch ' + Flow.docLabel(hu) + ')', body: 'Ngày ' + U.fmtDate(r.topup.at) + (o.ref ? ' · Mã GD ' + o.ref : '') + ' · khoản chênh lệch đã khớp và hoàn tất', link: docLink(owner, hu, false), owner, docId: hu.id, kind: 'decide' });
     Flow.invalidate();
   };
   // nhắc qua lại (giới hạn 1 lần / phiếu / ngày)
@@ -482,8 +498,8 @@
         if (rv.refund && rv.refund.ok) { k = 'refunded'; label = 'Đã nộp lại ' + money(diff) + tn; cls = 'ok'; }
         else if (refBy[k2(o, hu.id)]) { k = 'refund-wait'; label = 'Chờ KT xác nhận nộp lại ' + money(diff) + tn; cls = 'accent'; }
         else { k = 'refund-due'; label = 'Phải nộp lại ' + money(diff) + tn; cls = 'warn'; }
-      } else if (rv.topup && rv.topup.ok) { k = 'topup-done'; label = 'Công ty đã chi bù ' + money(-diff); cls = 'ok'; }
-      else if (!tt) { k = 'topup-due'; label = 'Chi vượt ' + money(-diff) + ' – công ty cần chi bù'; cls = 'warn'; }
+      } else if (rv.topup && rv.topup.ok) { k = 'topup-done'; label = 'Công ty đã chuyển trả ' + money(-diff); cls = 'ok'; }
+      else if (!tt) { k = 'topup-due'; label = 'Chi vượt ' + money(-diff) + ' – công ty cần chuyển trả nhân sự'; cls = 'warn'; }
       else { const ts = st(tt); k = ts === 'da-chi' ? 'topup-done' : 'topup-pending'; label = (ts === 'da-chi' ? 'Đã chi bù ' : 'DNTT bù ' + ST[ts].s.toLowerCase() + ' ') + money(-diff); cls = ts === 'da-chi' ? 'ok' : 'primary'; }
       return { hu, tu, o, adv, spent, diff, hs, k, label, cls, tt, refund: rv.refund || null, topup: rv.topup || null, refundReport: refBy[k2(o, hu.id)] || null, done: ['ok', 'refunded', 'topup-done'].includes(k) };
     };
@@ -532,7 +548,7 @@
         const x = huInfo(d);
         ledger.push(Object.assign({}, base, { date: d.ngayLap, amount: x.spent, dir: 'qt', desc: d.noiDung || '', ref: '', cat: 'Hoàn ứng – quyết toán tạm ứng',
           note: 'Quyết toán ' + (d.tuSoPhieu || '') + ': ứng ' + U.groupThousand(x.adv) + ' · thực chi ' + U.groupThousand(x.spent), follow: x.label }));
-        if (x.topup && x.topup.ok) ledger.push(Object.assign({}, base, { date: x.topup.at, amount: -x.diff, dir: 'chi', desc: 'Công ty chi bù vượt tạm ứng ' + (d.tuSoPhieu || ''), ref: x.topup.ref || '', cat: 'Chi bù hoàn ứng',
+        if (x.topup && x.topup.ok) ledger.push(Object.assign({}, base, { date: x.topup.at, amount: -x.diff, dir: 'chi', desc: 'Công ty chuyển trả chênh lệch vượt tạm ứng ' + (d.tuSoPhieu || ''), ref: x.topup.ref || '', cat: 'Chi bù hoàn ứng',
           note: 'Bù phần chi vượt của tạm ứng ' + (d.tuSoPhieu || '') + ' (ứng ' + U.groupThousand(x.adv) + ', chi ' + U.groupThousand(x.spent) + '); KT đã chuyển trả nhân sự', follow: 'Đã tất toán ' + (d.tuSoPhieu || '') }));
         if (x.refund && x.refund.ok) ledger.push(Object.assign({}, base, { date: x.refund.at, amount: x.diff, dir: 'thu', desc: 'Nộp lại tạm ứng thừa ' + (d.tuSoPhieu || ''), ref: x.refund.ref || '', cat: 'Thu hồi tạm ứng thừa',
           note: 'Tiền thừa của tạm ứng ' + (d.tuSoPhieu || '') + ' (ứng ' + U.groupThousand(x.adv) + ', chi ' + U.groupThousand(x.spent) + '); KT đã nhận về TK công ty', follow: 'Đã tất toán ' + (d.tuSoPhieu || '') }));
@@ -563,7 +579,7 @@
         const appr = all.docs.filter((d) => d.type !== 'HU' && Flow.status(d, d._owner) === 'da-duyet');
         if (appr.length) out.push({ ic: 'lock', lv: 'warn', t: appr.length + ' phiếu đã duyệt nhưng chưa chi (chưa lên lệnh)', s: appr.map((d) => d.soPhieu + ' · ' + d._ownerName).slice(0, 3).join(' · '), link: '#/duyet?tab=da-duyet' });
         const top = a.hus.filter((x) => x.k === 'topup-due' || x.k === 'topup-pending');
-        if (top.length) out.push({ ic: 'calc', lv: 'warn', t: 'Công ty cần chi bù ' + top.length + ' khoản cho nhân sự', s: top.map((x) => x.hu._ownerName + ' ' + money(-x.diff)).slice(0, 3).join(' · '), link: '#/doi-chieu?tab=tu' });
+        if (top.length) out.push({ ic: 'calc', lv: 'warn', t: 'Công ty cần chuyển trả ' + top.length + ' khoản chênh lệch cho nhân sự', s: top.map((x) => x.hu._ownerName + ' ' + money(-x.diff)).slice(0, 3).join(' · '), link: '#/doi-chieu?tab=tu' });
         const late = a.tus.filter((x) => x.k === 'open' && x.days > 15 && x.days <= 30);
         if (late.length) out.push({ ic: 'clock', lv: 'warn', t: late.length + ' tạm ứng quá 15 ngày chưa hoàn ứng', s: 'Bấm “Nhắc” để gửi thông báo cho nhân sự', link: '#/doi-chieu?tab=tu' });
         const miss = a.lines.filter((x) => x.hd === 'chua' || x.hd === '');
@@ -580,7 +596,7 @@
       const a = Flow.analyze({ docs: docs.map((d) => Object.assign({}, d, { _owner: me })) });
       a.tus.filter((x) => x.k === 'open').forEach((x) => out.push({ ic: 'wallet', lv: x.days > 30 ? 'danger' : 'warn', t: 'Tạm ứng ' + x.tu.soPhieu + ' chưa hoàn ứng', s: money(x.adv) + (x.days ? ' · đã ' + x.days + ' ngày' : ''), link: '#/phieu/moi/HU?from=' + x.tu.id }));
       a.hus.filter((x) => x.k === 'refund-due').forEach((x) => out.push({ ic: 'wallet', lv: 'warn', t: 'Nộp lại ' + money(x.diff) + ' về TK công ty', s: 'Theo phiếu ' + x.hu.soPhieu, link: '#/phieu/' + x.hu.id }));
-      a.hus.filter((x) => x.k === 'topup-due').forEach((x) => out.push({ ic: 'calc', lv: 'warn', t: 'Lập DNTT bù ' + money(-x.diff), s: 'Chi vượt tạm ứng ở ' + x.hu.soPhieu, link: '#/phieu/moi/TT?bu=' + x.hu.id }));
+      a.hus.filter((x) => x.k === 'topup-due').forEach((x) => out.push({ ic: 'calc', lv: 'primary', t: 'Chờ kế toán chuyển trả bạn ' + money(-x.diff), s: 'Chi vượt tạm ứng ở ' + x.hu.soPhieu + ' — kế toán sẽ gửi minh chứng chuyển tiền', link: '#/phieu/' + x.hu.id }));
       docs.filter((d) => Flow.status(d) === 'cho-duyet' && d.submittedAt && Date.now() - Date.parse(d.submittedAt) > 3 * 864e5).forEach((d) =>
         out.push({ ic: 'bell', lv: 'accent', t: d.soPhieu + ' chờ duyệt đã ' + Math.floor((Date.now() - Date.parse(d.submittedAt)) / 864e5) + ' ngày', s: 'Mở phiếu → “Nhắc kế toán” hoặc nhắn tin', link: '#/phieu/' + d.id }));
       const drafts = docs.filter((d) => Flow.status(d) === 'nhap').length;
@@ -743,17 +759,26 @@
     paintThread();
     paintProofs();
   };
+  // tin nhắn là minh chứng tiền: kế toán chi ('proof') / nhân sự hoàn ('rproof', 'refund' có ảnh)
+  Flow.proofMsgs = function (msgs, dir) {
+    return (msgs || []).filter((m) => { const k = (m.data || {}).kind; return dir === 'refund' ? (k === 'rproof' || (k === 'refund' && (m.data.img || m.data.file))) : k === 'proof'; });
+  };
   function paintProofs() {
     const box = document.getElementById('proof-box'); if (!box || !thr) return;
-    const pr = thr.msgs.filter((m) => (m.data || {}).kind === 'proof');
-    const acc = Flow.isAcc() && thr.owner !== Flow.myId();
-    if (!pr.length && !acc) { box.innerHTML = ''; return; }
-    box.innerHTML = '<div class="card"><div class="card-h"><div class="t">' + I('receipt') + 'Minh chứng chi tiền của kế toán <span class="cnt0">' + pr.length + '</span></div>' +
-      (acc ? '<button class="btn sm out" data-act="proofAdd">' + I('upload') + 'Thêm minh chứng chi</button>' : '') + '</div><div class="card-b">' +
-      (pr.length ? '<div class="ev-grid">' + pr.map((m) => { const d = m.data || {};
+    const dir = Flow.moneyDir(thr.doc), rf = dir === 'refund', mine = thr.owner === Flow.myId();
+    const pr = Flow.proofMsgs(thr.msgs, dir), kt = rf ? Flow.proofMsgs(thr.msgs, 'pay') : [];
+    const all = pr.concat(kt);
+    // HU thừa tiền: nhân sự (người lập) tải minh chứng hoàn tiền sau khi phiếu được duyệt; còn lại: kế toán tải minh chứng chi
+    const can = rf ? (mine && Flow.locked(thr.doc, thr.owner)) : (Flow.isAcc() && !mine);
+    if (!all.length && !can) { box.innerHTML = ''; return; }
+    const st = App.Docs.settle(thr.doc);
+    box.innerHTML = '<div class="card"><div class="card-h"><div class="t">' + I(rf ? 'wallet' : 'receipt') + (rf ? 'Minh chứng hoàn tiền của nhân sự' : 'Minh chứng chi tiền của kế toán') + ' <span class="cnt0">' + all.length + '</span></div>' +
+      (can ? '<button class="btn sm out" data-act="proofAdd">' + I('upload') + (rf ? 'Thêm minh chứng hoàn tiền' : 'Thêm minh chứng chi') + '</button>' : '') + '</div><div class="card-b">' +
+      (all.length ? '<div class="ev-grid">' + all.map((m) => { const d = m.data || {};
         return '<div class="pf-it">' + (d.img ? '<img src="' + esc(d.img) + '" alt="" data-act="proofView:' + esc(m.id) + '">' : '<a href="#" class="pf-file" data-act="proofView:' + esc(m.id) + '">' + I(d.file ? 'file' : 'chat', 22) + '<span>' + esc(d.fname || (d.file ? 'Tệp' : 'Ghi chú')) + '</span></a>') +
           '<small>' + esc(d.text || '') + '<br><i>' + esc(d.name || '') + ' · ' + esc(U.fmtDateTime(m.at)) + '</i></small></div>'; }).join('') + '</div>'
-        : '<p class="muted" style="margin:0;font-size:13px">Sau khi chuyển khoản thành công, đính kèm bill chuyển khoản / uỷ nhiệm chi hoặc ghi chú để làm minh chứng sau này.</p>') + '</div></div>';
+        : '<p class="muted" style="margin:0;font-size:13px">' + (rf ? 'Phiếu hoàn ứng này thừa ' + money(st.adv - st.total) + ' so với tạm ứng. Sau khi chuyển khoản nộp lại về tài khoản công ty, nhân sự đính kèm bill / biên lai chuyển tiền ở đây để kế toán đối soát.'
+          : 'Sau khi chuyển khoản thành công, đính kèm bill chuyển khoản / uỷ nhiệm chi hoặc ghi chú để làm minh chứng sau này.') + '</p>') + '</div></div>';
   }
   Flow.paintProofs = paintProofs;
   function lineRef(itemId) {
@@ -763,7 +788,7 @@
     const it = items[i];
     return '<div class="mref">' + I('list', 12) + 'Dòng ' + (i + 1) + ': ' + esc((it.noiDung || '').slice(0, 50)) + ' · ' + money(App.Docs.lineTotal(it)) + '</div>';
   }
-  const KIND = { yc: ['Yêu cầu / nhắc', 'warn'], gt: ['Giải trình', 'ok'], refund: ['Báo đã nộp lại', 'accent'], proof: ['Minh chứng chi', 'ok'], msg: null };
+  const KIND = { yc: ['Yêu cầu / nhắc', 'warn'], gt: ['Giải trình', 'ok'], refund: ['Báo đã nộp lại', 'accent'], proof: ['Minh chứng chi', 'ok'], rproof: ['Minh chứng hoàn tiền', 'accent'], msg: null };
   function paintThread() {
     const b = document.getElementById('thr-body'); if (!b || !thr) return;
     const me = Flow.myId(), chat = thr.msgs.filter((m) => (m.data || {}).kind !== 'log'), logs = thr.msgs.filter((m) => (m.data || {}).kind === 'log');
@@ -824,6 +849,19 @@
     const card = document.getElementById('thr-card'); if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
+  /* ---- hồ sơ đối soát: ảnh chứng từ từng dòng + minh chứng chuyển tiền (dùng cho xuất PDF 1 file) ---- */
+  Flow.bundle = async function (doc) {
+    const owner = doc._owner || Flow.myId(), mine = owner === Flow.myId();
+    let imgs = [];
+    try { imgs = mine ? App.data.images : await Flow.B().docImages(owner, doc); } catch (e) { console.warn('bundle imgs', e); }
+    let msgs = [];
+    if (!doc._new) { try { msgs = (await Flow.B().msgs(owner, doc.id)) || []; } catch (e) { console.warn('bundle msgs', e); } }
+    const ev = Flow.evidence(doc, imgs), items = App.Docs.filledItems(doc);
+    const lines = items.map((it, i) => ({ i, it, hd: Flow.hdOf(it), list: (ev.by[it.id] || []) }));
+    const pay = Flow.proofMsgs(msgs, 'pay'), back = Flow.proofMsgs(msgs, 'refund');
+    return { owner, lines, general: ev.general, pay, back, rv: Flow.reviewOf(doc, owner) || {} };
+  };
+
   /* ============================== Xem minh chứng từng dòng ============================== */
   // opts: { title, sub, imgs, editable, onAdd(files), onDel(id) }
   Flow.openEvidence = function (opts) {
@@ -857,9 +895,10 @@
   };
 
   // sheet đính kèm minh chứng chi: ảnh (camera / thư viện), PDF, ghi chú
-  Flow.proofSheet = function (owner, doc, done) {
+  Flow.proofSheet = function (owner, doc, done, kind) {
     let files = [];
-    const ov = App.openSheet(App.sheetHead('Minh chứng chi tiền', Flow.docLabel(doc) + ' · ' + (doc._ownerName || doc.nguoiDeNghi || '')) +
+    const rf = kind === 'rproof';
+    const ov = App.openSheet(App.sheetHead(rf ? 'Minh chứng hoàn tiền về công ty' : 'Minh chứng chi tiền', Flow.docLabel(doc) + ' · ' + (doc._ownerName || doc.nguoiDeNghi || '')) +
       App.ui.textarea('pf-note', 'Ghi chú (mã giao dịch, ngân hàng, nội dung CK…)', '', { rows: 2, ph: 'VD: CK Techcombank FT26314… ngày 10/11' }) +
       '<div class="row" style="gap:8px"><button class="btn out sm" id="pf-cam">' + I('camera') + 'Chụp bill</button><button class="btn out sm" id="pf-lib">' + I('image') + 'Chọn ảnh / PDF</button><span id="pf-n" class="muted" style="font-size:12.5px"></span></div>' +
       '<div class="sheet-f"><button class="btn out" data-act="closeTop">Bỏ qua</button><button class="btn" id="pf-ok">' + I('check') + 'Lưu minh chứng</button></div>', { center: true });
@@ -870,7 +909,7 @@
       const note = App.val('pf-note');
       if (!files.length && !note) { App.toast('Chọn ảnh / tệp hoặc nhập ghi chú', 'err'); return; }
       const btn = ov.querySelector('#pf-ok'); btn.disabled = true;
-      try { await Flow.addProof(owner, doc, files, note); App.closeSheet(ov); App.toast('Đã lưu minh chứng chi', 'ok'); if (done) done(); }
+      try { await Flow.addProof(owner, doc, files, note, kind); App.closeSheet(ov); App.toast(rf ? 'Đã gửi minh chứng hoàn tiền cho kế toán' : 'Đã lưu minh chứng chi', 'ok'); if (done) done(); }
       catch (e) { btn.disabled = false; App.toast(e.message || String(e), 'err'); }
     };
   };
@@ -881,7 +920,7 @@
     proofAdd() {
       if (!thr) return;
       const { owner, doc } = thr;
-      Flow.proofSheet(owner, doc, async () => { await Flow.loadThread(owner, doc); });
+      Flow.proofSheet(owner, doc, async () => { await Flow.loadThread(owner, doc); }, Flow.moneyDir(doc) === 'refund' ? 'rproof' : 'proof');
     },
     proofView(id) {
       const m = thr && thr.msgs.find((x) => x.id === id); if (!m) return;

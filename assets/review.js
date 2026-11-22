@@ -140,11 +140,11 @@
     if (st === 'nhap') acts = '<span class="badge out">Người lập chưa gửi phiếu này</span>';
     else if (locked) acts = (st === 'da-duyet' && doc.type !== 'HU' ? B('da-chi', 'accent', 'lock', 'Duyệt chi') : '') +
       (Fl.isDone(doc, owner) ? '<button class="btn out" data-act="dyDone:0">' + I('restore') + 'Bỏ hoàn tất</button>' : '<button class="btn sec" data-act="dyDone:1">' + I('check') + 'Xác nhận hoàn tất hồ sơ</button>') +
-      '<button class="btn out" data-act="proofAdd">' + I('upload') + 'Minh chứng chi</button>' + B('mo-lai', 'out', 'unlock', 'Mở lại');
+      (Fl.moneyDir(doc) === 'refund' ? '' : '<button class="btn out" data-act="proofAdd">' + I('upload') + 'Minh chứng chi</button>') + B('mo-lai', 'out', 'unlock', 'Mở lại');
     else acts = B('da-duyet', '', 'check', doc.type === 'HU' ? 'Duyệt quyết toán' : 'Duyệt') + (doc.type !== 'HU' ? B('da-chi', 'accent', 'lock', 'Duyệt chi') : '') +
       B('can-bo-sung', 'out warn-b', 'alert', 'Cần xem xét lại') + B('tu-choi', 'out danger-b', 'x', 'Từ chối');
     const exp = '<button class="btn out" data-act="docWord:' + esc(doc.id) + '">' + I('word') + 'Word</button><button class="btn out" data-act="docExcel:' + esc(doc.id) + '">' + I('excel') + 'Excel</button>' +
-      '<button class="btn out" data-act="docPdf:' + esc(doc.id) + '">' + I('pdf') + 'PDF</button><button class="btn out" data-act="docShare:' + esc(doc.id) + '">' + I('share') + 'Gửi Zalo</button>';
+      '<button class="btn out" data-act="docPdf:' + esc(doc.id) + '" title="Tờ phiếu + chứng từ đi kèm trong 1 file">' + I('pdf') + 'PDF + chứng từ</button><button class="btn out" data-act="docShare:' + esc(doc.id) + '">' + I('share') + 'Gửi Zalo</button>';
 
     // khối liên kết tạm ứng ↔ hoàn ứng ↔ DNTT
     let link = '';
@@ -159,13 +159,13 @@
       const x = an.hus.find((h) => key(h.hu) === key(doc)) || {};
       const rr = x.refundReport && x.refundReport.data;
       link = '<div class="alert ' + (x.done ? 'ok' : x.k === 'hu-pending' ? 'info' : 'warn') + '">' + I('calc') + '<div style="flex:1"><b>Quyết toán:</b> ' + (x.tu ? 'tạm ứng ' + docA(x.tu) : 'phiếu tạm ứng ' + esc(doc.tuSoPhieu || '?')) +
-        '<br>Đã ứng <b>' + money(x.adv) + '</b> · thực chi <b>' + money(x.spent) + '</b> · ' + (x.diff > 0 ? 'thừa <b>' + money(x.diff) + '</b> → nhân sự nộp lại' : x.diff < 0 ? 'thiếu <b>' + money(-x.diff) + '</b> → DNTT bù' : 'khớp') +
+        '<br>Đã ứng <b>' + money(x.adv) + '</b> · thực chi <b>' + money(x.spent) + '</b> · ' + (x.diff > 0 ? 'thừa <b>' + money(x.diff) + '</b> → nhân sự nộp lại về công ty' : x.diff < 0 ? 'thiếu <b>' + money(-x.diff) + '</b> → công ty chuyển trả nhân sự' : 'khớp') +
         '<div class="mt8"><span class="badge ' + (x.cls || 'out') + '">' + esc(x.label || '') + '</span></div>' +
         (x.tt ? '<div class="mt8">DNTT bù: ' + docA(x.tt) + '</div>' : '') +
-        (rr ? '<div class="mt8">Nhân sự báo: ' + esc(rr.text || '') + (rr.img ? ' <a href="#" data-act="dyRefImg">[ảnh biên lai]</a>' : '') + '</div>' : '') +
+        (rr ? '<div class="mt8">Nhân sự báo: ' + esc(rr.text || '') + (rr.img ? ' <a href="#" data-act="dyRefImg">[ảnh biên lai]</a>' : '') + ' — xem mục <b>Minh chứng hoàn tiền của nhân sự</b></div>' : '') +
         (x.diff > 0 && locked && !(x.refund && x.refund.ok) ? '<div class="mt8"><button class="btn sm" data-act="dyRefund">' + I('check') + 'Xác nhận đã nhận ' + money(x.diff) + ' về TK công ty</button></div>' : '') +
-        (x.diff < 0 && locked && (x.k === 'topup-due' || x.k === 'topup-pending') ? '<div class="mt8"><button class="btn sm" data-act="dyTopup">' + I('check') + 'Xác nhận công ty đã chi bù ' + money(-x.diff) + '</button></div>' : '') +
-        (x.topup && x.topup.ok ? '<div class="mt8 ok-t">' + I('check', 14) + ' Công ty đã chi bù ' + money(x.topup.amount) + ' ngày ' + esc(U.fmtDate(x.topup.at)) + (x.topup.ref ? ' · Mã GD ' + esc(x.topup.ref) : '') + '</div>' : '') +
+        (x.diff < 0 && locked && (x.k === 'topup-due' || x.k === 'topup-pending') ? '<div class="mt8"><button class="btn sm" data-act="dyTopup">' + I('check') + 'Xác nhận đã chuyển trả ' + money(-x.diff) + ' cho nhân sự</button></div>' : '') +
+        (x.topup && x.topup.ok ? '<div class="mt8 ok-t">' + I('check', 14) + ' Đã chuyển trả nhân sự ' + money(x.topup.amount) + ' ngày ' + esc(U.fmtDate(x.topup.at)) + (x.topup.ref ? ' · Mã GD ' + esc(x.topup.ref) : '') + '</div>' : '') +
         (x.refund && x.refund.ok ? '<div class="mt8 ok-t">' + I('check', 14) + ' Đã nhận ' + money(x.refund.amount) + ' ngày ' + esc(U.fmtDate(x.refund.at)) + (x.refund.ref ? ' · Mã GD ' + esc(x.refund.ref) : '') + ' (' + esc(x.refund.byName || '') + ')</div>' : '') + '</div></div>';
     } else {
       const hu = doc.huDocId ? all.docs.find((d) => d._owner === owner && d.id === doc.huDocId) : null;
@@ -258,6 +258,7 @@
         App.closeSheet(ov); App.toast(x.btn + ': ' + doc.soPhieu + ' — đã báo cho ' + doc._ownerName, 'ok');
         paint(document.getElementById('screen'));
         if (status === 'da-chi') setTimeout(() => F().proofSheet(owner, doc, () => F().loadThread(owner, doc)), 350);
+        else if (status === 'da-duyet' && doc.type === 'HU') { const se = D().settle(doc); if (se.has && se.total > se.adv) App.toast('Chênh lệch ' + money(se.total - se.adv) + ': đã báo nhân sự — chuyển khoản rồi bấm “Xác nhận đã chuyển trả”', 'ok'); }
       } catch (e) { btn.disabled = false; App.toast('Lỗi: ' + (e.message || e), 'err'); }
     };
   }
@@ -297,13 +298,26 @@
     dyTopup() {
       if (!cur) return;
       const { owner, doc } = cur, ui = App.ui, x = F().analyze(cur.all).hus.find((h) => h.hu.id === doc.id && h.o === owner) || {};
-      const ov = App.openSheet(App.sheetHead('Xác nhận công ty đã chi bù', doc.soPhieu + ' · ' + doc._ownerName) +
-        '<p class="muted" style="font-size:13px;margin:0 0 10px">Dùng khi chuyển trả phần chi vượt trực tiếp cho nhân sự (không qua DNTT bù).</p>' +
-        '<div class="fgrid c2">' + ui.money('tp-amt', 'Số tiền chi bù', -x.diff) + ui.date('tp-date', 'Ngày chuyển', U.todayISO()) + '<div class="sall">' + ui.text('tp-ref', 'Mã giao dịch', '') + '</div></div>' +
-        '<div class="sheet-f"><button class="btn out" data-act="closeTop">Huỷ</button><button class="btn" id="tp-ok">' + I('check') + 'Xác nhận</button></div>', { center: true });
+      let files = [];
+      const ov = App.openSheet(App.sheetHead('Xác nhận đã chuyển trả chênh lệch cho nhân sự', doc.soPhieu + ' · ' + doc._ownerName) +
+        '<p class="muted" style="font-size:13px;margin:0 0 10px">Thực chi vượt tạm ứng ' + esc(doc.tuSoPhieu || '') + '. Chuyển khoản phần chênh lệch cho nhân sự, đính kèm bill — xác nhận xong khoản này <b>khớp và hoàn tất</b>, nhân sự nhận thông báo kèm minh chứng.</p>' +
+        '<div class="alert info">' + I('building') + '<div>Nhận tiền: <b>' + esc([doc.tenTK || doc._ownerName, doc.soTK, doc.nganHang].filter(Boolean).join(' · ')) + '</b></div></div>' +
+        '<div class="fgrid c2 mt12">' + ui.money('tp-amt', 'Số tiền chuyển trả', -x.diff) + ui.date('tp-date', 'Ngày chuyển', U.todayISO()) + '<div class="sall">' + ui.text('tp-ref', 'Mã giao dịch', '', { ph: 'VD: FT26306430305389' }) + '</div></div>' +
+        '<div class="row mt8" style="gap:8px;flex-wrap:wrap"><b style="font-size:13px;width:100%">Minh chứng chuyển tiền (bill / uỷ nhiệm chi)</b><button class="btn out sm" id="tp-cam">' + I('camera') + 'Chụp bill</button><button class="btn out sm" id="tp-lib">' + I('image') + 'Chọn ảnh / PDF</button><span id="tp-n" class="muted" style="font-size:12.5px"></span></div>' +
+        '<div class="sheet-f"><button class="btn out" data-act="closeTop">Huỷ</button><button class="btn" id="tp-ok">' + I('check') + 'Xác nhận đã chuyển</button></div>', { center: true });
+      const n = () => { ov.querySelector('#tp-n').textContent = files.length ? files.length + ' tệp: ' + files.map((f) => f.name || 'ảnh').join(', ') : 'Chưa có minh chứng'; };
+      n();
+      ov.querySelector('#tp-cam').onclick = () => App.openCamera((b) => { files = files.concat(b.map((y, i) => (y.name ? y : new File([y], 'bill-chuyen-tra-' + (files.length + i + 1) + '.jpg', { type: 'image/jpeg' })))); n(); });
+      ov.querySelector('#tp-lib').onclick = async () => { const fs = await App.pickFiles('image/*,application/pdf', true); files = files.concat(fs); n(); };
       ov.querySelector('#tp-ok').onclick = async () => {
-        try { await F().confirmTopup(owner, doc, { amount: App.valMoney('tp-amt'), date: App.val('tp-date'), ref: App.val('tp-ref') }); App.closeSheet(ov); cur.all = await F().loadAll(true); paint(document.getElementById('screen')); App.toast('Đã xác nhận chi bù', 'ok'); setTimeout(() => F().proofSheet(owner, doc, () => F().loadThread(owner, doc)), 350); }
-        catch (e) { App.toast('Lỗi: ' + (e.message || e), 'err'); }
+        if (!files.length) { App.toast('Đính kèm bill chuyển khoản làm minh chứng', 'err'); return; }
+        const btn = ov.querySelector('#tp-ok'); btn.disabled = true;
+        try {
+          const amt = App.valMoney('tp-amt'), ref = App.val('tp-ref');
+          await F().addProof(owner, doc, files, 'Chuyển trả chênh lệch ' + money(amt) + (ref ? ' · Mã GD ' + ref : ''), 'proof');
+          await F().confirmTopup(owner, doc, { amount: amt, date: App.val('tp-date'), ref });
+          App.closeSheet(ov); cur.all = await F().loadAll(true); paint(document.getElementById('screen')); App.toast('Đã chuyển trả — khoản chênh lệch đã khớp và hoàn tất', 'ok');
+        } catch (e) { btn.disabled = false; App.toast('Lỗi: ' + (e.message || e), 'err'); }
       };
     },
     dyRefImg() {
