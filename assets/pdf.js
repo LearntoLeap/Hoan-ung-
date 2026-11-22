@@ -51,72 +51,147 @@
     }
   }
 
-  // HTML phần "chứng từ đi kèm" của một phiếu (ảnh từng dòng + minh chứng chuyển tiền)
-  async function bundleHTML(d) {
-    const F = App.Flow, D = App.Docs, money = U.money || ((n) => U.groupThousand(n) + ' đ');
-    if (!F || !F.bundle) return '';
-    const b = await F.bundle(d);
-    const isPic = (x) => x.blob && (x.kind === 'image' || !x.kind);
-    const files = [];
-    const pics = (arr) => {   // arr: [{src, cap}] → các hàng 2 ảnh
-      let h = '';
-      for (let i = 0; i < arr.length; i += 2) {
-        h += '<div class="pdf-blk" style="display:flex;gap:14px;padding:6px 0;align-items:flex-start">' + arr.slice(i, i + 2).map((p) =>
-          '<figure style="flex:1;margin:0;text-align:center;border:1px solid #ddd;border-radius:6px;padding:6px;background:#fafafa"><img src="' + esc(p.src) + '" style="max-width:100%;max-height:560px;object-fit:contain"><figcaption style="font-size:12px;color:#444;margin-top:4px">' + esc(p.cap) + '</figcaption></figure>').join('') +
-          (arr.length - i === 1 ? '<div style="flex:1"></div>' : '') + '</div>';
-      }
-      return h;
-    };
-    const H = (t, sub) => '<div class="pdf-blk" style="padding:10px 0 4px;border-bottom:2px solid #6B3DBE;margin-bottom:4px"><div style="font-size:17px;font-weight:700;color:#6B3DBE">' + esc(t) + '</div>' + (sub ? '<div style="font-size:12.5px;color:#555;margin-top:2px">' + sub + '</div>' : '') + '</div>';
-    const T = (t) => '<div class="pdf-blk" style="font-size:13.5px;padding:8px 0 2px"><b>' + t + '</b></div>';
-    let body = '', nImg = 0;
-    // chứng từ từng dòng
-    const lineParts = b.lines.filter((l) => l.list.length).map((l) => {
-      const p = l.list.filter(isPic).map((im, k, a) => ({ src: App.imgURL(im), cap: 'Dòng ' + (l.i + 1) + ' · ảnh ' + (k + 1) + '/' + a.length + (im.name ? ' · ' + im.name : '') }));
-      l.list.filter((x) => !isPic(x)).forEach((f) => files.push('Dòng ' + (l.i + 1) + ': ' + (f.name || 'tệp')));
-      nImg += p.length;
-      return T('Dòng ' + (l.i + 1) + ': ' + esc(l.it.noiDung || '') + ' — ' + money(D.lineTotal(l.it)) + (l.it.ngayChi ? ' · ' + esc(U.fmtDate(l.it.ngayChi)) : '') + ' · Hoá đơn: ' + esc((F.HD_T || {})[l.hd || ''] || 'chưa khai báo')) + pics(p);
-    });
-    if (lineParts.length) body += H('I. Chứng từ, hoá đơn từng dòng chi') + lineParts.join('');
-    const noEv = b.lines.filter((l) => !l.list.length).map((l) => l.i + 1);
-    if (d.type !== 'TU' && noEv.length) body += '<div class="pdf-blk" style="font-size:12.5px;color:#a15c00;padding:4px 0">Dòng chưa có ảnh chứng từ: ' + noEv.join(', ') + '</div>';
-    if (b.general.length) {
-      const gp = b.general.filter(isPic).map((im, k) => ({ src: App.imgURL(im), cap: 'Tệp chung ' + (k + 1) + (im.name ? ' · ' + im.name : '') }));
-      b.general.filter((x) => !isPic(x)).forEach((f) => files.push('Tệp chung: ' + (f.name || 'tệp')));
-      nImg += gp.length;
-      if (gp.length) body += T('Tệp đính kèm chung') + pics(gp);
+  /* ---- Hồ sơ đối soát: mỗi chứng từ (ảnh, hoặc từng trang của tệp PDF) = 1 trang A4, căn giữa, không cắt ---- */
+  const isPdfBytes = (u8) => u8 && u8.length > 4 && u8[0] === 0x25 && u8[1] === 0x50 && u8[2] === 0x44 && u8[3] === 0x46;   // %PDF
+  async function toBytes(src) {   // Blob | dataURL | objectURL → Uint8Array
+    const b = src instanceof Blob ? src : await (await fetch(src)).blob();
+    return new Uint8Array(await b.arrayBuffer());
+  }
+  async function pdfLib() {
+    const lib = await App.ensureLib('pdfjs');
+    if (lib && lib.GlobalWorkerOptions && !lib.GlobalWorkerOptions.workerSrc) lib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
+    return lib;
+  }
+  // tệp PDF → danh sách ảnh JPEG (mỗi trang 1 ảnh)
+  async function pdfPages(bytes) {
+    const lib = await pdfLib();
+    const pdf = await lib.getDocument({ data: bytes, isEvalSupported: false, disableFontFace: false }).promise;
+    const out = [];
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const page = await pdf.getPage(p);
+      const v1 = page.getViewport({ scale: 1 }), k = Math.min(2.5, 1800 / Math.max(v1.width, v1.height));
+      const vp = page.getViewport({ scale: k });
+      const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+      const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+      await page.render({ canvasContext: g, viewport: vp }).promise;
+      out.push({ data: cv.toDataURL('image/jpeg', 0.9), w: cv.width, h: cv.height });
+      page.cleanup();
     }
-    const msgPart = (list, title) => {
-      if (!list.length) return '';
-      const p = [];
-      let txt = '';
-      list.forEach((m) => {
-        const x = m.data || {}, who = (x.name || '') + ' · ' + U.fmtDateTime(m.at);
-        if (x.img) p.push({ src: x.img, cap: (x.text || '') + ' — ' + who });
-        else if (x.file) files.push(title + ': ' + (x.fname || x.file.name || 'tệp'));
-        else txt += '<div style="font-size:12.5px;padding:2px 0">• ' + esc(x.text || '') + ' <i style="color:#777">(' + esc(who) + ')</i></div>';
-      });
-      nImg += p.length;
-      return T(esc(title)) + (txt ? '<div class="pdf-blk">' + txt + '</div>' : '') + pics(p);
-    };
-    const rv = b.rv || {}, pd = rv.paid, tp = rv.topup, rf = rv.refund;
-    let money2 = '';
-    if (pd && pd.at) money2 += '<div class="pdf-blk" style="font-size:12.5px">Kế toán duyệt chi ngày ' + esc(U.fmtDate(pd.at)) + ' · ' + money(pd.amount) + (pd.ref ? ' · Mã GD ' + esc(pd.ref) : '') + '</div>';
-    if (tp && tp.ok) money2 += '<div class="pdf-blk" style="font-size:12.5px">Công ty chuyển trả chênh lệch cho nhân sự ngày ' + esc(U.fmtDate(tp.at)) + ' · ' + money(tp.amount) + (tp.ref ? ' · Mã GD ' + esc(tp.ref) : '') + '</div>';
-    if (rf && rf.ok) money2 += '<div class="pdf-blk" style="font-size:12.5px">Kế toán xác nhận đã nhận tiền nộp lại ngày ' + esc(U.fmtDate(rf.at)) + ' · ' + money(rf.amount) + (rf.ref ? ' · Mã GD ' + esc(rf.ref) : '') + '</div>';
-    const mp = msgPart(b.pay, 'Minh chứng chi tiền của kế toán') + msgPart(b.back, 'Minh chứng hoàn tiền của nhân sự');
-    if (mp || money2) body += H('II. Minh chứng chuyển tiền') + money2 + mp;
-    if (files.length) body += T('Tệp đính kèm dạng PDF / khác (xem trong app)') + '<div class="pdf-blk" style="font-size:12.5px">' + files.map((f) => '• ' + esc(f)).join('<br>') + '</div>';
-    if (!body) return '';
-    const st = D.settle ? D.settle(d) : null;
-    const head = H('HỒ SƠ ĐỐI SOÁT — CHỨNG TỪ KÈM THEO PHIẾU ' + (d.soPhieu || ''),
-      esc((d.nguoiDeNghi || d._ownerName || '') + ' · ' + (d.noiDung || '')) + '<br>Tổng phiếu <b>' + money(D.total(d)) + '</b>' +
-      (d.type === 'HU' && st && st.has ? ' · đã tạm ứng ' + money(st.adv) + ' (' + esc(d.tuSoPhieu || '') + ') · chênh lệch ' + money(Math.abs(st.adv - st.total)) + (st.adv > st.total ? ' nhân sự nộp lại' : st.adv < st.total ? ' công ty chuyển trả' : '') : '') +
-      (rv.soSo ? ' · Số vào sổ ' + esc(rv.soSo) : '') + ' · ' + nImg + ' ảnh chứng từ');
-    return head + body;
+    try { await pdf.destroy(); } catch (e) {}
+    return out;
+  }
+  // ảnh bất kỳ (blob / dataURL) → JPEG nền trắng, giới hạn 2200px
+  async function imgJpeg(src) {
+    const url = src instanceof Blob ? URL.createObjectURL(src) : src;
+    try {
+      const im = await new Promise((res, rej) => { const x = new Image(); x.onload = () => res(x); x.onerror = () => rej(new Error('Không đọc được ảnh')); x.src = url; });
+      const k = Math.min(1, 2200 / Math.max(im.naturalWidth, im.naturalHeight));
+      const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(im.naturalWidth * k)); cv.height = Math.max(1, Math.round(im.naturalHeight * k));
+      const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(im, 0, 0, cv.width, cv.height);
+      return { data: cv.toDataURL('image/jpeg', 0.9), w: cv.width, h: cv.height };
+    } finally { if (src instanceof Blob) URL.revokeObjectURL(url); }
+  }
+  // một nguồn chứng từ → các trang ảnh ({data,w,h}); null nếu không đọc được (Word, Excel, zip…)
+  async function sourcePages(src, name) {
+    if (!src) return null;
+    const bytes = await toBytes(src);
+    if (isPdfBytes(bytes)) return pdfPages(bytes);
+    if (/\.(docx?|xlsx?|csv|txt|zip|rar|pptx?)$/i.test(name || '')) return null;
+    try { return [await imgJpeg(new Blob([bytes]))]; } catch (e) { return null; }
   }
 
-  // Một tờ phiếu → PDF A4 dọc đúng mẫu; opts.bundle: kèm chứng từ + minh chứng chuyển tiền phía sau (1 file để đối soát)
+  // gom danh sách chứng từ của phiếu theo thứ tự: từng dòng chi → tệp chung → minh chứng chuyển tiền
+  async function bundleItems(d) {
+    const F = App.Flow, D = App.Docs;
+    if (!F || !F.bundle) return { b: null, items: [] };
+    const b = await F.bundle(d), items = [];
+    const money = (n) => U.groupThousand(n) + ' đ';
+    b.lines.forEach((l) => {
+      const it = l.it, hd = (F.HD_T || {})[l.hd || ''] || 'chưa khai báo';
+      l.list.forEach((im, k) => items.push({
+        src: im.blob || null, name: im.name || '', group: 'Chứng từ dòng ' + (l.i + 1),
+        title: 'Dòng ' + (l.i + 1) + ': ' + (it.noiDung || ''),
+        meta: [money(D.lineTotal(it)), it.ngayChi ? 'Ngày chi ' + U.fmtDate(it.ngayChi) : '', it.soLuong !== '' && it.soLuong != null ? 'SL ' + it.soLuong + ' × ' + U.groupThousand(it.donGia) : '', 'Hoá đơn: ' + hd, it.nguoiThamGia || '', it.ghiChu || ''].filter(Boolean).join(' · '),
+        sub: 'Chứng từ ' + (k + 1) + '/' + l.list.length + ' của dòng này' + (im.name ? ' · ' + im.name : '') }));
+    });
+    b.general.forEach((im, k) => items.push({ src: im.blob || null, name: im.name || '', group: 'Tệp đính kèm chung', title: 'Tệp đính kèm chung ' + (k + 1) + '/' + b.general.length, meta: im.name || '', sub: '' }));
+    const msgItems = (list, group) => list.forEach((m) => {
+      const x = m.data || {}; const src = x.img || (x.file && x.file.data) || null;
+      if (!src) return;
+      items.push({ src, name: x.fname || (x.file && x.file.name) || '', group, title: group, meta: x.text || '', sub: (x.name || '') + ' · ' + U.fmtDateTime(m.at) });
+    });
+    msgItems(b.pay, 'Minh chứng chi tiền của kế toán');
+    msgItems(b.back, 'Minh chứng hoàn tiền của nhân sự');
+    return { b, items };
+  }
+  const capHTML = (d, x, idx, n, pg, pn) =>
+    '<div style="font-family:Arial,sans-serif;color:#111;padding:2px 2px 8px;border-bottom:2px solid #6B3DBE">' +
+    '<div style="display:flex;justify-content:space-between;font-size:12px;color:#6B3DBE;font-weight:700"><span>' + esc(d.soPhieu || '') + ' · ' + esc(x.group) + '</span><span>Chứng từ ' + idx + '/' + n + (pn > 1 ? ' · trang ' + pg + '/' + pn : '') + '</span></div>' +
+    '<div style="font-size:17px;font-weight:700;margin-top:4px">' + esc(x.title) + '</div>' +
+    (x.meta ? '<div style="font-size:13.5px;margin-top:3px">' + esc(x.meta) + '</div>' : '') +
+    (x.sub ? '<div style="font-size:12px;color:#666;margin-top:2px">' + esc(x.sub) + '</div>' : '') + '</div>';
+
+  // phần đầu hồ sơ: tóm tắt + mục lục chứng từ
+  function summaryHTML(d, b, items, skipped) {
+    const D = App.Docs, money = (n) => U.groupThousand(n) + ' đ', rv = b.rv || {}, st = D.settle ? D.settle(d) : null;
+    const pd = rv.paid, tp = rv.topup, rf = rv.refund;
+    const row = (k, v) => '<tr><td style="padding:4px 8px;color:#555;width:200px;border-bottom:1px solid #eee">' + k + '</td><td style="padding:4px 8px;border-bottom:1px solid #eee">' + v + '</td></tr>';
+    let h = '<div class="pdf-blk" style="font-family:Arial,sans-serif;color:#111"><div style="font-size:20px;font-weight:700;color:#6B3DBE">HỒ SƠ ĐỐI SOÁT — CHỨNG TỪ KÈM THEO</div>' +
+      '<div style="font-size:14px;margin:4px 0 10px">Phiếu <b>' + esc(d.soPhieu || '') + '</b> · ' + esc(d.nguoiDeNghi || d._ownerName || '') + '</div><table style="width:100%;border-collapse:collapse;font-size:13px">' +
+      row('Nội dung', esc(d.noiDung || '')) + row('Tổng tiền phiếu', '<b>' + money(D.total(d)) + '</b>') +
+      (d.type === 'HU' && st && st.has ? row('Quyết toán tạm ứng', esc(d.tuSoPhieu || '') + ' · đã ứng ' + money(st.adv) + ' · chênh lệch ' + money(Math.abs(st.adv - st.total)) + (st.adv > st.total ? ' (nhân sự nộp lại)' : st.adv < st.total ? ' (công ty chuyển trả)' : ' (khớp)')) : '') +
+      (rv.soSo ? row('Số vào sổ', esc(rv.soSo)) : '') +
+      (pd && pd.at ? row('Kế toán chi', U.fmtDate(pd.at) + ' · ' + money(pd.amount) + (pd.ref ? ' · Mã GD ' + esc(pd.ref) : '')) : '') +
+      (tp && tp.ok ? row('Công ty chuyển trả', U.fmtDate(tp.at) + ' · ' + money(tp.amount) + (tp.ref ? ' · Mã GD ' + esc(tp.ref) : '')) : '') +
+      (rf && rf.ok ? row('Đã nhận tiền nộp lại', U.fmtDate(rf.at) + ' · ' + money(rf.amount) + (rf.ref ? ' · Mã GD ' + esc(rf.ref) : '')) : '') +
+      row('Số chứng từ', items.length + ' tệp (mỗi ảnh / mỗi trang PDF in trên 1 trang)') + '</table>';
+    h += '<div style="font-size:14px;font-weight:700;margin:14px 0 4px">Danh mục chứng từ</div><table style="width:100%;border-collapse:collapse;font-size:12.5px">' +
+      '<tr style="background:#f1ecfa"><th style="text-align:left;padding:4px 6px;width:34px">#</th><th style="text-align:left;padding:4px 6px">Chứng từ</th><th style="text-align:left;padding:4px 6px">Chi tiết</th></tr>' +
+      items.map((x, i) => '<tr><td style="padding:3px 6px;border-bottom:1px solid #eee">' + (i + 1) + '</td><td style="padding:3px 6px;border-bottom:1px solid #eee">' + esc(x.title) + '</td><td style="padding:3px 6px;border-bottom:1px solid #eee;color:#444">' + esc(x.meta) + (x.pages ? ' · ' + x.pages + ' trang' : '') + (x.err ? ' · <b style="color:#b00">' + esc(x.err) + '</b>' : '') + '</td></tr>').join('') + '</table>';
+    const noEv = b.lines.filter((l) => !l.list.length).map((l) => l.i + 1);
+    if (d.type !== 'TU' && noEv.length) h += '<div style="font-size:12.5px;color:#a15c00;margin-top:8px">Dòng chưa có ảnh chứng từ: ' + noEv.join(', ') + '</div>';
+    if (skipped.length) h += '<div style="font-size:12.5px;color:#a15c00;margin-top:8px">Tệp không chuyển được thành ảnh (Word / Excel / nén…): ' + skipped.map(esc).join(', ') + '</div>';
+    return h + '</div>';
+  }
+
+  // thêm các trang chứng từ vào pdf (sau tờ phiếu)
+  async function appendBundle(pdf, d, h2c) {
+    const { b, items } = await bundleItems(d);
+    if (!b || !items.length) return 0;
+    const PW = 210, PH = 297, M = 12, FOOT = 8;
+    // đọc tất cả chứng từ thành trang ảnh trước để có mục lục đúng số trang
+    const skipped = [];
+    for (const x of items) {
+      try { x.imgs = await sourcePages(x.src, x.name); } catch (e) { console.warn('chung tu', x.name, e); x.imgs = null; }
+      if (!x.imgs || !x.imgs.length) { x.err = 'không đọc được tệp'; skipped.push(x.name || x.title); } else x.pages = x.imgs.length > 1 ? x.imgs.length : 0;
+    }
+    // trang tóm tắt + mục lục
+    const w = host(794, '<div class="rp-doc">' + summaryHTML(d, b, items, skipped) + '</div>');
+    await flowBlocks(pdf, Array.from(w.querySelectorAll('.pdf-blk')), h2c, PW, PH, M, true);
+    w.remove();
+    const ok = items.filter((x) => x.imgs && x.imgs.length);
+    let idx = 0;
+    for (const x of ok) {
+      idx++;
+      for (let p = 0; p < x.imgs.length; p++) {
+        const im = x.imgs[p];
+        pdf.addPage();
+        // chú thích (vẽ bằng html2canvas để giữ dấu tiếng Việt)
+        const cw = host(794, capHTML(d, x, idx, ok.length, p + 1, x.imgs.length));
+        const cc = await snap(cw.firstChild, h2c); cw.remove();
+        const capW = PW - 2 * M, capH = cc.height * capW / cc.width;
+        pdf.addImage(cc.toDataURL('image/jpeg', 0.92), 'JPEG', M, M, capW, capH);
+        // ảnh: vừa khung còn lại, giữ tỉ lệ, căn giữa ngang + dọc — không cắt
+        const top = M + capH + 4, boxW = PW - 2 * M, boxH = PH - top - M - FOOT;
+        const k = Math.min(boxW / im.w, boxH / im.h), iw = im.w * k, ih = im.h * k;
+        pdf.addImage(im.data, 'JPEG', (PW - iw) / 2, top + (boxH - ih) / 2, iw, ih);
+        x.imgs[p] = null;   // giải phóng bộ nhớ
+      }
+    }
+    return ok.length;
+  }
+
+  // Một tờ phiếu → PDF A4 dọc đúng mẫu; opts.bundle: kèm hồ sơ chứng từ phía sau (1 file để in / đối soát)
   async function doc(d, opts) {
     opts = opts || {};
     try {
@@ -131,16 +206,10 @@
       if (ih > 297) { iw = iw * 297 / ih; ih = 297; }
       pdf.addImage(cv.toDataURL('image/jpeg', 0.92), 'JPEG', (210 - iw) / 2, 0, iw, ih);
       if (opts.bundle) {
-        let html = '';
-        try { html = await bundleHTML(d); } catch (e) { console.warn('bundle', e); App.toast('Không tải được chứng từ đi kèm — chỉ xuất tờ phiếu', 'err'); }
-        if (html) {
-          const w2 = host(794, '<div class="rp-doc" style="padding:0 4px;font-family:Arial,sans-serif;color:#111">' + html + '</div>');
-          await imagesReady(w2);
-          await flowBlocks(pdf, Array.from(w2.querySelectorAll('.pdf-blk')), h2c, 210, 297, 10, true);
-          w2.remove();
-          const n = pdf.getNumberOfPages();
-          for (let i = 2; i <= n; i++) { pdf.setPage(i); pdf.setFontSize(7); pdf.setTextColor(140); pdf.text(String(d.soPhieu || ''), 10, 293); pdf.text('Learn to Leap - Chung tu kem theo - Trang ' + i + '/' + n, 200, 293, { align: 'right' }); }
-        }
+        try { await appendBundle(pdf, d, h2c); }
+        catch (e) { console.warn('bundle', e); App.toast('Không tải được chứng từ đi kèm — chỉ xuất tờ phiếu', 'err'); }
+        const n = pdf.getNumberOfPages();
+        if (n > 1) for (let i = 2; i <= n; i++) { pdf.setPage(i); pdf.setFontSize(7.5); pdf.setTextColor(140); pdf.text(String(d.soPhieu || ''), 12, 291); pdf.text('Learn to Leap - Ho so doi soat - Trang ' + i + '/' + n, 198, 291, { align: 'right' }); }
       }
       pdf.setProperties({ title: d.soPhieu, creator: 'LtL Tạm ứng & Hoàn ứng' });
       return pdf.output('blob');
@@ -199,5 +268,5 @@
     return ov;
   }
 
-  App.PDF = { doc, report, shareSheet, canShareFiles, bundleHTML };
+  App.PDF = { doc, report, shareSheet, canShareFiles, bundleItems, sourcePages };
 })();

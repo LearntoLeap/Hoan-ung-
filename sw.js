@@ -5,7 +5,7 @@
    - Thư viện / ảnh: dùng bản đã lưu (đổi VERSION khi thay thư viện).
    Đổi VERSION ở mỗi lần phát hành để xoá cache cũ. */
 'use strict';
-const VERSION = 'ltl-v37';
+const VERSION = 'ltl-v38';
 const CORE = 'ltl-core-' + VERSION;
 
 const SHELL = [
@@ -42,6 +42,8 @@ const SHELL = [
   './lib/chart.umd.min.js',
   './lib/jspdf.umd.min.js',
   './lib/html2canvas.min.js',
+  './lib/pdf.min.js',
+  './lib/pdf.worker.min.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/maskable-512.png',

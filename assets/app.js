@@ -146,6 +146,7 @@
     supabase: { src: 'lib/supabase.js', g: 'supabase' },
     jspdf: { src: 'lib/jspdf.umd.min.js', g: 'jspdf' },
     html2canvas: { src: 'lib/html2canvas.min.js', g: 'html2canvas' },
+    pdfjs: { src: 'lib/pdf.min.js', g: 'pdfjsLib' },
   };
   const _libP = {};
   function ensureLib(name) {
