@@ -148,7 +148,7 @@
     h += '<div style="font-size:14px;font-weight:700;margin:14px 0 4px">Danh mục chứng từ</div><table style="width:100%;border-collapse:collapse;font-size:12.5px">' +
       '<tr style="background:#f1ecfa"><th style="text-align:left;padding:4px 6px;width:34px">#</th><th style="text-align:left;padding:4px 6px">Chứng từ</th><th style="text-align:left;padding:4px 6px">Chi tiết</th></tr>' +
       items.map((x, i) => '<tr><td style="padding:3px 6px;border-bottom:1px solid #eee">' + (i + 1) + '</td><td style="padding:3px 6px;border-bottom:1px solid #eee">' + esc(x.title) + '</td><td style="padding:3px 6px;border-bottom:1px solid #eee;color:#444">' + esc(x.meta) + (x.pages ? ' · ' + x.pages + ' trang' : '') + (x.err ? ' · <b style="color:#b00">' + esc(x.err) + '</b>' : '') + '</td></tr>').join('') + '</table>';
-    const noEv = b.lines.filter((l) => !l.list.length).map((l) => l.i + 1);
+    const noEv = b.lines.filter((l) => !l.list.length && l.hd !== 'khong').map((l) => l.i + 1);
     if (d.type !== 'TU' && noEv.length) h += '<div style="font-size:12.5px;color:#a15c00;margin-top:8px">Dòng chưa có ảnh chứng từ: ' + noEv.join(', ') + '</div>';
     if (skipped.length) h += '<div style="font-size:12.5px;color:#a15c00;margin-top:8px">Tệp không chuyển được thành ảnh (Word / Excel / nén…): ' + skipped.map(esc).join(', ') + '</div>';
     return h + '</div>';

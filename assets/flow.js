@@ -186,8 +186,9 @@
     if (doc.type !== 'TU') {
       const ev = Flow.evidence(doc, App.data.images);
       const noImg = [], noHd = [];
-      items.forEach((it, i) => { if (!(ev.by[it.id] || []).length) noImg.push(i + 1); if (!Flow.hdOf(it)) noHd.push(i + 1); });
-      if (noImg.length) errs.push('Dòng ' + noImg.join(', ') + ' chưa có ảnh minh chứng / chứng từ (bấm nút camera ở từng dòng).');
+      // dòng đã chọn "Không có HĐ" thì không bắt buộc ảnh minh chứng
+      items.forEach((it, i) => { const hd = Flow.hdOf(it); if (hd !== 'khong' && !(ev.by[it.id] || []).length) noImg.push(i + 1); if (!hd) noHd.push(i + 1); });
+      if (noImg.length) errs.push('Dòng ' + noImg.join(', ') + ' chưa có ảnh minh chứng / chứng từ (bấm nút camera ở từng dòng, hoặc chọn "Không có HĐ" nếu khoản này không có hoá đơn).');
       if (noHd.length) errs.push('Dòng ' + noHd.join(', ') + ' chưa chọn tình trạng hoá đơn.');
       if (doc.type === 'HU' && !doc.tuDocId && !doc.tuSoPhieu) errs.push('Phiếu hoàn ứng chưa chọn phiếu tạm ứng cần quyết toán.');
     }
@@ -245,7 +246,7 @@
     if (errs.length) {
       App.openSheet(App.sheetHead('Chưa gửi được phiếu', 'Bổ sung các mục sau rồi gửi lại') +
         '<div class="alert warn">' + I('alert') + '<div><ul style="margin:0;padding-left:18px">' + errs.map((e) => '<li>' + esc(e) + '</li>').join('') + '</ul></div></div>' +
-        '<p class="muted" style="font-size:13px">Kế toán cần ảnh hoá đơn / chứng từ của <b>từng dòng</b> để đối chiếu. Bấm nút ' + I('camera', 14) + ' ở mỗi dòng bảng kê để chụp hoặc chọn ảnh.</p>' +
+        '<p class="muted" style="font-size:13px">Kế toán cần ảnh hoá đơn / chứng từ của <b>từng dòng</b> để đối chiếu. Bấm nút camera ở mỗi dòng bảng kê để chụp hoặc chọn ảnh. Khoản nào không có hoá đơn: chọn <b>Không có HĐ</b> ở cột hoá đơn — dòng đó được gửi mà không cần ảnh.</p>' +
         '<div class="sheet-f"><button class="btn" data-act="closeTop">Đã hiểu</button></div>', { center: true });
       return false;
     }
