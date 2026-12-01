@@ -303,12 +303,13 @@
         '<p class="muted" style="font-size:13px;margin:0 0 10px">Thực chi vượt tạm ứng ' + esc(doc.tuSoPhieu || '') + '. Chuyển khoản phần chênh lệch cho nhân sự, đính kèm bill — xác nhận xong khoản này <b>khớp và hoàn tất</b>, nhân sự nhận thông báo kèm minh chứng.</p>' +
         '<div class="alert info">' + I('building') + '<div>Nhận tiền: <b>' + esc([doc.tenTK || doc._ownerName, doc.soTK, doc.nganHang].filter(Boolean).join(' · ')) + '</b></div></div>' +
         '<div class="fgrid c2 mt12">' + ui.money('tp-amt', 'Số tiền chuyển trả', -x.diff) + ui.date('tp-date', 'Ngày chuyển', U.todayISO()) + '<div class="sall">' + ui.text('tp-ref', 'Mã giao dịch', '', { ph: 'VD: FT26306430305389' }) + '</div></div>' +
-        '<div class="row mt8" style="gap:8px;flex-wrap:wrap"><b style="font-size:13px;width:100%">Minh chứng chuyển tiền (bill / uỷ nhiệm chi)</b><button class="btn out sm" id="tp-cam">' + I('camera') + 'Chụp bill</button><button class="btn out sm" id="tp-lib">' + I('image') + 'Chọn ảnh / PDF</button><span id="tp-n" class="muted" style="font-size:12.5px"></span></div>' +
+        '<div class="row mt8" style="gap:8px;flex-wrap:wrap"><b style="font-size:13px;width:100%">Minh chứng chuyển tiền (bill / uỷ nhiệm chi)</b><button class="btn out sm" id="tp-cam">' + I('camera') + 'Chụp bill</button><button class="btn out sm" id="tp-lib">' + I('image') + 'Chọn ảnh / PDF</button><span id="tp-n" class="muted" style="font-size:12.5px"></span></div>' + App.dropZone('Kéo thả ảnh / PDF bill vào đây, hoặc dán ảnh (Ctrl+V)') +
         '<div class="sheet-f"><button class="btn out" data-act="closeTop">Huỷ</button><button class="btn" id="tp-ok">' + I('check') + 'Xác nhận đã chuyển</button></div>', { center: true });
       const n = () => { ov.querySelector('#tp-n').textContent = files.length ? files.length + ' tệp: ' + files.map((f) => f.name || 'ảnh').join(', ') : 'Chưa có minh chứng'; };
       n();
       ov.querySelector('#tp-cam').onclick = () => App.openCamera((b) => { files = files.concat(b.map((y, i) => (y.name ? y : new File([y], 'bill-chuyen-tra-' + (files.length + i + 1) + '.jpg', { type: 'image/jpeg' })))); n(); });
       ov.querySelector('#tp-lib').onclick = async () => { const fs = await App.pickFiles('image/*,application/pdf', true); files = files.concat(fs); n(); };
+      App.dropPaste(ov, (fs) => { files = files.concat(fs); n(); }, 'imgpdf');
       ov.querySelector('#tp-ok').onclick = async () => {
         if (!files.length) { App.toast('Đính kèm bill chuyển khoản làm minh chứng', 'err'); return; }
         const btn = ov.querySelector('#tp-ok'); btn.disabled = true;

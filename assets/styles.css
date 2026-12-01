@@ -1127,3 +1127,9 @@ tr.row-off td{opacity:.55}
 .dp-doc{display:flex;align-items:center;gap:10px;width:100%;text-align:left;font:inherit;color:inherit;background:hsl(var(--the));border:1px solid hsl(var(--vien));border-radius:12px;padding:10px;cursor:pointer}
 .dp-doc:hover{border-color:hsl(var(--chinh)/.6)}
 .dp-doc .num{text-align:right;font-size:12.5px;white-space:nowrap}
+
+/* kéo thả / dán tệp vào hộp thoại */
+.dropz{display:flex;align-items:center;justify-content:center;gap:8px;margin:12px 0 4px;padding:14px 12px;border:1.5px dashed rgba(128,128,128,.45);border-radius:12px;font-size:13px;color:inherit;opacity:.8;text-align:center}
+.overlay.drag-on .dropz{border-color:#8b5cf6;background:rgba(139,92,246,.10);opacity:1}
+.overlay.drag-on .sheet{outline:2px dashed #8b5cf6;outline-offset:-6px}
+@media (hover:none){.dropz{display:none}}

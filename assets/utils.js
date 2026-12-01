@@ -16,9 +16,11 @@
     if (typeof v === 'number') return isFinite(v) ? v : 0;
     if (v == null) return 0;
     // bỏ mọi ký tự không phải số, dấu trừ
-    const s = String(v).replace(/[^\d-]/g, '');
-    const n = parseInt(s, 10);
-    return isNaN(n) ? 0 : n;
+    const str = String(v), neg = /^\s*-/.test(str);
+    const d = str.replace(/\D/g, '');
+    if (!d) return 0;
+    const n = parseInt(d, 10);
+    return isNaN(n) ? 0 : (neg ? -n : n);
   };
 
   // 2800000 -> "2.800.000"

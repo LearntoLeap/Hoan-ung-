@@ -877,7 +877,7 @@
         (files.length ? '<div class="mt12">' + files.map((f) => '<div class="row" style="gap:8px;margin:4px 0">' + I('file', 16) + '<span style="flex:1">' + esc(f.name || 'Tệp') + (f._noBlob ? ' <span class="muted">(chưa có trên máy này)</span>' : '') + '</span>' +
           (f.blob ? '<button class="btn out xs" data-evf="' + esc(f.id) + '">Tải</button>' : '') + '</div>').join('') + '</div>' : '') +
         (!imgs.length ? '<div class="empty" style="padding:22px 10px"><div class="eic">' + I('camera') + '</div><div class="et">Chưa có minh chứng</div><div class="es">' + (opts.editable ? 'Chụp ảnh hoá đơn / bill / chứng từ chuyển khoản cho dòng này.' : 'Người lập chưa đính kèm ảnh cho dòng này.') + '</div></div>' : '') +
-        (opts.editable ? '<div class="sheet-f"><button class="btn out" id="ev-lib">' + I('image') + 'Chọn ảnh / tệp</button><button class="btn" id="ev-cam">' + I('camera') + 'Chụp ảnh</button></div>'
+        (opts.editable ? App.dropZone() + '<div class="sheet-f"><button class="btn out" id="ev-lib">' + I('image') + 'Chọn ảnh / tệp</button><button class="btn" id="ev-cam">' + I('camera') + 'Chụp ảnh</button></div>'
           : '<div class="sheet-f"><button class="btn" data-act="closeTop">Đóng</button></div>');
     };
     const ov = App.openSheet(render(), { wide: true });
@@ -892,6 +892,7 @@
     };
     const refresh = () => { sheet.innerHTML = '<div class="grip"></div>' + render(); bind(); };
     bind();
+    if (opts.editable) App.dropPaste(ov, async (fs) => { try { await opts.onAdd(fs); refresh(); } catch (e) { App.toast(e.message || String(e), 'err'); } }, 'any');
     return ov;
   };
 
@@ -901,11 +902,12 @@
     const rf = kind === 'rproof';
     const ov = App.openSheet(App.sheetHead(rf ? 'Minh chứng hoàn tiền về công ty' : 'Minh chứng chi tiền', Flow.docLabel(doc) + ' · ' + (doc._ownerName || doc.nguoiDeNghi || '')) +
       App.ui.textarea('pf-note', 'Ghi chú (mã giao dịch, ngân hàng, nội dung CK…)', '', { rows: 2, ph: 'VD: CK Techcombank FT26314… ngày 10/11' }) +
-      '<div class="row" style="gap:8px"><button class="btn out sm" id="pf-cam">' + I('camera') + 'Chụp bill</button><button class="btn out sm" id="pf-lib">' + I('image') + 'Chọn ảnh / PDF</button><span id="pf-n" class="muted" style="font-size:12.5px"></span></div>' +
+      '<div class="row" style="gap:8px"><button class="btn out sm" id="pf-cam">' + I('camera') + 'Chụp bill</button><button class="btn out sm" id="pf-lib">' + I('image') + 'Chọn ảnh / PDF</button><span id="pf-n" class="muted" style="font-size:12.5px"></span></div>' + App.dropZone('Kéo thả ảnh / PDF bill vào đây, hoặc dán ảnh (Ctrl+V)') +
       '<div class="sheet-f"><button class="btn out" data-act="closeTop">Bỏ qua</button><button class="btn" id="pf-ok">' + I('check') + 'Lưu minh chứng</button></div>', { center: true });
     const n = () => { ov.querySelector('#pf-n').textContent = files.length ? files.length + ' tệp: ' + files.map((f) => f.name || 'ảnh').join(', ') : ''; };
     ov.querySelector('#pf-cam').onclick = () => App.openCamera((b) => { files = files.concat(b.map((x, i) => (x.name ? x : new File([x], 'bill-' + (files.length + i + 1) + '.jpg', { type: 'image/jpeg' })))); n(); });
     ov.querySelector('#pf-lib').onclick = async () => { const fs = await App.pickFiles('image/*,application/pdf', true); files = files.concat(fs); n(); };
+    App.dropPaste(ov, (fs) => { files = files.concat(fs); n(); }, 'imgpdf');
     ov.querySelector('#pf-ok').onclick = async () => {
       const note = App.val('pf-note');
       if (!files.length && !note) { App.toast('Chọn ảnh / tệp hoặc nhập ghi chú', 'err'); return; }

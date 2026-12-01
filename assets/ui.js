@@ -7,16 +7,28 @@
   const App = window.App, esc = U.esc;
 
   /* ---- Live format ô tiền + đọc chữ ---- */
+  // định dạng nhóm nghìn nhưng giữ con trỏ ngay sau đúng chữ số vừa gõ (gõ số nào hiện số đó, không nhảy)
+  function fmtMoneyInput(t) {
+    const raw = t.value, caret = t.selectionStart == null ? raw.length : t.selectionStart;
+    const neg = /^\s*-/.test(raw);
+    const digits = raw.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+    const before = raw.slice(0, caret).replace(/\D/g, '').length - (raw.replace(/\D/g, '').length - digits.length);
+    const out = digits === '' ? (neg ? '-' : '') : (neg ? '-' : '') + digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    if (out !== raw) {
+      t.value = out;
+      // đặt con trỏ sau chữ số thứ `before`
+      let p = neg ? 1 : 0, seen = 0;
+      if (before > 0) { for (let i = 0; i < out.length; i++) { if (/\d/.test(out[i])) { seen++; if (seen === before) { p = i + 1; break; } } } }
+      try { if (document.activeElement === t) t.setSelectionRange(p, p); } catch (er) {}
+    }
+    const n = U.toNumber(out);
+    const wid = t.getAttribute('data-words');
+    if (wid) { const el = document.getElementById(wid); if (el) el.textContent = n ? ('Bằng chữ: ' + App.docSo(n)) : ''; }
+  }
+  document.addEventListener('compositionend', (e) => { const t = e.target; if (t.matches && t.matches('[data-money]')) { fmtMoneyInput(t); t.dispatchEvent(new Event('input', { bubbles: true })); } });
   document.addEventListener('input', (e) => {
     const t = e.target;
-    if (t.matches && t.matches('[data-money]')) {
-      const n = U.toNumber(t.value);
-      const pos = t.value.length - (t.selectionStart || 0);
-      t.value = t.value.trim() === '' ? '' : U.groupThousand(n);
-      try { const p = Math.max(0, t.value.length - pos); t.setSelectionRange(p, p); } catch (er) {}
-      const wid = t.getAttribute('data-words');
-      if (wid) { const el = document.getElementById(wid); if (el) el.textContent = n ? ('Bằng chữ: ' + App.docSo(n)) : ''; }
-    }
+    if (t.matches && t.matches('[data-money]') && !e.isComposing) fmtMoneyInput(t);
     const cb = t.getAttribute && t.getAttribute('data-cb');
     if (cb && App.inputCb[cb]) App.inputCb[cb](t, e);
   });
@@ -318,6 +330,41 @@
     return (imgs || []).filter((im) => im.blob && (im.kind === 'image' || im.kind === 'video')).map((im) => ({
       url: App.imgURL(im), kind: im.kind, name: im.name || '', cap: [im.note, im.amount ? U.groupThousand(im.amount) + ' đ' : ''].filter(Boolean).join(' · '),
     }));
+  };
+
+  /* ---- Kéo thả / dán (Ctrl+V) ảnh, tệp vào hộp thoại ----
+     ov: overlay của sheet; onFiles(files) được gọi với danh sách File; accept: 'image' | 'imgpdf' | 'any' */
+  App.dropZone = (txt) => '<div class="dropz">' + App.icon('upload', 18) + '<span>' + (txt || 'Kéo thả ảnh / tệp vào đây, hoặc dán ảnh (Ctrl+V)') + '</span></div>';
+  App.dropPaste = function (ov, onFiles, accept) {
+    const okType = (f) => {
+      const t = (f.type || '').toLowerCase(), n = (f.name || '').toLowerCase();
+      if (accept === 'image') return t.indexOf('image/') === 0;
+      if (accept === 'imgpdf') return t.indexOf('image/') === 0 || t === 'application/pdf' || /\.pdf$/.test(n);
+      return true;
+    };
+    const take = (list) => {
+      const all = Array.from(list || []).filter((f) => f && f.size !== undefined);
+      const fs = all.filter(okType);
+      if (all.length && !fs.length) { App.toast(accept === 'image' ? 'Chỉ nhận ảnh' : 'Chỉ nhận ảnh hoặc PDF', 'err'); return; }
+      if (fs.length) { App.toast('Đã nhận ' + fs.length + ' tệp', 'ok'); onFiles(fs); }
+    };
+    let depth = 0;
+    const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') >= 0;
+    ov.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth++; ov.classList.add('drag-on'); });
+    ov.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+    ov.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) ov.classList.remove('drag-on'); });
+    ov.addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth = 0; ov.classList.remove('drag-on'); take(e.dataTransfer.files); });
+    const onPaste = (e) => {
+      if (!ov.isConnected) { document.removeEventListener('paste', onPaste); return; }
+      const tops = document.querySelectorAll('#modal-root .overlay'); if (tops[tops.length - 1] !== ov) return;
+      const cd = e.clipboardData; if (!cd) return;
+      let fs = Array.from(cd.files || []);
+      if (!fs.length) fs = Array.from(cd.items || []).filter((it) => it.kind === 'file').map((it) => it.getAsFile()).filter(Boolean);
+      if (!fs.length) return;   // dán chữ vào ô nhập: để mặc định
+      e.preventDefault();
+      take(fs.map((f, i) => (f.name && f.name !== 'image.png' ? f : new File([f], 'anh-dan-' + Date.now() + '-' + (i + 1) + '.' + ((f.type || '').split('/')[1] || 'png'), { type: f.type || 'image/png' }))));
+    };
+    document.addEventListener('paste', onPaste);
   };
 
   /* ---- Tệp đính kèm của một phiếu (hoá đơn, hợp đồng, chứng từ) ---- */

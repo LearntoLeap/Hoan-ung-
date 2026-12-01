@@ -859,12 +859,13 @@
         '<div class="fgrid c2 mt12">' + ui.money('rf-amt', 'Số tiền đã nộp', diff) + ui.date('rf-date', 'Ngày chuyển', U.todayISO()) +
         '<div class="sall">' + ui.text('rf-ref', 'Mã giao dịch (trên sao kê / biên lai)', '', { ph: 'VD: FT26306430305389' }) + '</div>' +
         '<div class="sall">' + ui.text('rf-note', 'Ghi chú', '', { ph: 'Không bắt buộc' }) + '</div></div>' +
-        '<div class="row mt8" style="gap:8px;flex-wrap:wrap"><b style="font-size:13px;width:100%">Minh chứng chuyển tiền (bill / biên lai / sao kê)</b><button class="btn out sm" id="rf-cam">' + I('camera') + 'Chụp bill</button><button class="btn out sm" id="rf-pic">' + I('image') + 'Chọn ảnh / PDF</button><span id="rf-pv" class="muted" style="font-size:12.5px"></span></div>' +
+        '<div class="row mt8" style="gap:8px;flex-wrap:wrap"><b style="font-size:13px;width:100%">Minh chứng chuyển tiền (bill / biên lai / sao kê)</b><button class="btn out sm" id="rf-cam">' + I('camera') + 'Chụp bill</button><button class="btn out sm" id="rf-pic">' + I('image') + 'Chọn ảnh / PDF</button><span id="rf-pv" class="muted" style="font-size:12.5px"></span></div>' + App.dropZone('Kéo thả ảnh / PDF bill vào đây, hoặc dán ảnh (Ctrl+V)') +
         '<div class="sheet-f"><button class="btn out" data-act="closeTop">Huỷ</button><button class="btn" id="rf-ok">' + I('send') + 'Gửi kế toán xác nhận</button></div>', { center: true });
       const pv = () => { ov.querySelector('#rf-pv').textContent = files.length ? files.length + ' tệp: ' + files.map((f) => f.name || 'ảnh').join(', ') : 'Chưa có minh chứng'; };
       pv();
       ov.querySelector('#rf-cam').onclick = () => App.openCamera((b) => { files = files.concat(b.map((x, i) => (x.name ? x : new File([x], 'bill-nop-lai-' + (files.length + i + 1) + '.jpg', { type: 'image/jpeg' })))); pv(); });
       ov.querySelector('#rf-pic').onclick = async () => { const fs = await App.pickFiles('image/*,application/pdf', true); files = files.concat(fs); pv(); };
+      App.dropPaste(ov, (fs) => { files = files.concat(fs); pv(); }, 'imgpdf');
       ov.querySelector('#rf-ok').onclick = async () => {
         const amount = App.valMoney('rf-amt'); if (!amount) { App.toast('Nhập số tiền đã nộp', 'err'); return; }
         if (!files.length) { App.toast('Đính kèm minh chứng chuyển tiền (bill / biên lai)', 'err'); return; }

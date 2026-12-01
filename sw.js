@@ -5,7 +5,7 @@
    - Thư viện / ảnh: dùng bản đã lưu (đổi VERSION khi thay thư viện).
    Đổi VERSION ở mỗi lần phát hành để xoá cache cũ. */
 'use strict';
-const VERSION = 'ltl-v39';
+const VERSION = 'ltl-v40';
 const CORE = 'ltl-core-' + VERSION;
 
 const SHELL = [
